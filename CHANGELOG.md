@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 2026-12-15 — fullscreen_guard.sh: new script
+
+Goal: with separate Spaces per display, stop Mission Control (and switches on one display) from pulling the other displays out of full screen. The script only builds and runs; its one piece of state is the binary in `~/.fullscreen_guard/`.
+
+- **Measured, not guessed:** an event logger on SkyLight's notification port showed Mission Control opening with a pair of transition Spaces that belong to no display, every full-screen display then switching to its desktop, and the close coming either as a second pair (desktop or full-screen click) or as the Dock's overlay window leaving (app-window click).
+- **Why act at the click:** a WindowServer switch made after Mission Control closes is recorded but not drawn, and the Dock pulls the display out again on its next animation. Bringing the full-screen app forward so the Dock switches it did not help either. A switch made at the click, before the Dock draws the close, is drawn. So the guard listens for clicks (listen-only, only while Mission Control is open) and acts once.
+- **Dropped:** taking a display to its desktop when its empty desktop area is clicked. macOS treats that click as cancel, and neither a direct switch nor activating a window there took effect afterwards.
+- Same sources as Vorssaint's full-screen guard (zagnotch, branch `fullscreen-guard`), where its C tests run (99 checks).
+
 ## 2026-09-23 — mac_audit.sh: root / Library / user coverage
 
 Goal: go beyond the invoking user's view and cover the root filesystem, both Library domains, and every account. Safety model unchanged. The default run is still read-only, nothing new is ever auto-removed, and every new finding goes to the review or informational lists. The one new quarantine-eligible class is regenerable caches (orphaned saved window state, Xcode DerivedData/DeviceSupport, simulator caches, npm/pip/gradle caches).

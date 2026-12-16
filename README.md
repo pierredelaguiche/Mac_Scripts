@@ -12,7 +12,9 @@ Pierre's macOS maintenance repository: security auditing, package updating, and 
 │   ├── mac_audit.sh
 │   ├── package_updater.sh
 │   ├── photo_organizer.sh
-│   └── bookmark_organizer.py
+│   ├── bookmark_organizer.py
+│   ├── fullscreen_guard.sh
+│   └── fullscreen_guard/      C sources the script builds
 └── outputs/             generated reports (gitignored, safe to empty)
     ├── mac_audit_<ts>.md
     └── inventory.json   machine-readable software inventory (latest run)
@@ -46,6 +48,20 @@ GoPro-aware photo/video organizer for `~/Desktop/Photos` (or a given dir). Date 
 
 Checks, dedupes, and re-clusters a Netscape-format bookmarks export (Python 3, stdlib only). Read-only on the input; writes a new importable HTML plus a Markdown report. Link-check results cached in `~/.bookmark_organizer/` for 30 days.
 
+## scripts/fullscreen_guard.sh
+
+Keeps displays in native full screen when you work on another one. With "Displays have separate Spaces", choosing something on one display in Mission Control pulls every other display out of full screen onto its desktop. The guard puts those displays back. The display you click into keeps what you picked, so there is one change per display per Mission Control, and only on the one you chose.
+
+```
+bash scripts/fullscreen_guard.sh        # build if needed, run until Ctrl-C or the terminal closes
+bash scripts/fullscreen_guard.sh -v     # also log each decision
+bash scripts/fullscreen_guard.sh -P     # guard the display under the pointer too
+```
+
+How it works: a small C process (about 40 KB) that waits for WindowServer Space notifications, with no polling. Outside Mission Control, a display that leaves full screen without you is switched straight back. In Mission Control it waits; at your click (a listen-only mouse listener, on only while Mission Control is open, no permission needed) it puts the other displays back. That is the one moment such a switch is drawn: after Mission Control has closed, the Dock ignores it. Clicking a display's empty desktop area in Mission Control is macOS's "cancel" and is left to macOS. A breaker stops it after more than 3 restores of one display within 5 s.
+
+It uses private SkyLight functions, loaded at run time, and checks they exist (`--selftest`) when it builds. The same guard ships in Vorssaint (zagnotch, branch `fullscreen-guard`) as a Settings toggle; run one or the other, not both.
+
 ## Conventions
 
-Script state and logs live under `~/.mac_audit/`, `~/.photo_organizer/`, `~/.bookmark_organizer/` — not in this repo. `outputs/` holds generated reports only and can be emptied at any time. Every substantive change to a script gets a dated CHANGELOG.md entry with reasoning and sources; safety models are never weakened silently.
+Script state and logs live under `~/.mac_audit/`, `~/.photo_organizer/`, `~/.bookmark_organizer/`, `~/.fullscreen_guard/` — not in this repo. `outputs/` holds generated reports only and can be emptied at any time. Every substantive change to a script gets a dated CHANGELOG.md entry with reasoning and sources; safety models are never weakened silently.
