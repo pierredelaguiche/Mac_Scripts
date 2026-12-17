@@ -94,18 +94,26 @@ bool fsg_sls_set_current(const char *uuid, uint64_t from, uint64_t to) {
 }
 
 // ---- The click in Mission Control ----------------------------------------
-// A listen-only tap on the mouse buttons: it only reads, needs no permission
-// for mouse events, and is switched on only while Mission Control is open.
+// A listen-only tap on the mouse: it only reads, needs no permission for
+// mouse events, and is switched on only while Mission Control is open.
 
 static CFMachPortRef g_tap;
 static void (*g_on_click)(void);
+static void (*g_on_enter)(void);
 static bool g_watching;
 static CGPoint g_down;
+static CGDirectDisplayID g_pointer_display;
 
 static CGEventRef tap_event(CGEventTapProxy proxy, CGEventType type, CGEventRef e, void *ctx) {
     (void)proxy; (void)ctx;
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
         if (g_watching) CGEventTapEnable(g_tap, true);
+    } else if (type == kCGEventMouseMoved) {
+        CGDirectDisplayID id; uint32_t n = 0;
+        if (CGGetDisplaysWithPoint(CGEventGetLocation(e), 1, &id, &n) == kCGErrorSuccess && n && id != g_pointer_display) {
+            g_pointer_display = id;
+            if (g_on_enter) g_on_enter();
+        }
     } else if (type == kCGEventLeftMouseDown) {
         g_down = CGEventGetLocation(e);
     } else if (type == kCGEventLeftMouseUp) {
@@ -119,7 +127,8 @@ static CGEventRef tap_event(CGEventTapProxy proxy, CGEventType type, CGEventRef 
 bool fsg_sls_click_tap(void (*on_click)(void)) {
     g_on_click = on_click;
     g_tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionListenOnly,
-                             CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventLeftMouseUp),
+                             CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventLeftMouseUp) |
+                                 CGEventMaskBit(kCGEventMouseMoved),
                              tap_event, NULL);
     if (!g_tap) return false;
     CFRunLoopSourceRef src = CFMachPortCreateRunLoopSource(NULL, g_tap, 0);
@@ -129,9 +138,71 @@ bool fsg_sls_click_tap(void (*on_click)(void)) {
     return true;
 }
 
+void fsg_sls_on_pointer_display_change(void (*on_enter)(void)) { g_on_enter = on_enter; }
+
 void fsg_sls_click_watch(bool on) {
     g_watching = on;
+    g_pointer_display = kCGNullDirectDisplay;   // the first move reports where the pointer is
+    if (on) {
+        CGEventRef e = CGEventCreate(NULL);
+        if (e) {
+            uint32_t n = 0;
+            if (CGGetDisplaysWithPoint(CGEventGetLocation(e), 1, &g_pointer_display, &n) != kCGErrorSuccess || !n)
+                g_pointer_display = kCGNullDirectDisplay;
+            CFRelease(e);
+        }
+    }
     if (g_tap) CGEventTapEnable(g_tap, on);
+}
+
+// ---- The Dock's Move-a-Space shortcut --------------------------------------
+// A switch the guard makes itself is not the Dock's: in Mission Control the
+// outline, the preview and the screen then disagree. The Dock's own shortcut
+// keeps them together (measured 2026-12-17). Keys only, so the pointer is never
+// moved.
+
+static struct { CGKeyCode code; CGEventFlags flags; } g_keys[2];   // [0] left, [1] right
+
+static bool read_hotkey(CFDictionaryRef all, const char *id, int slot) {
+    CFStringRef k = CFStringCreateWithCString(NULL, id, kCFStringEncodingUTF8);
+    CFDictionaryRef hk = all ? CFDictionaryGetValue(all, k) : NULL;
+    CFRelease(k);
+    if (!hk || CFGetTypeID(hk) != CFDictionaryGetTypeID()) return false;
+    CFBooleanRef on = CFDictionaryGetValue(hk, CFSTR("enabled"));
+    CFDictionaryRef v = CFDictionaryGetValue(hk, CFSTR("value"));
+    CFArrayRef params = v && CFGetTypeID(v) == CFDictionaryGetTypeID() ? CFDictionaryGetValue(v, CFSTR("parameters")) : NULL;
+    if (!on || !CFBooleanGetValue(on) || !params || CFArrayGetCount(params) < 3) return false;
+    long code = 0, mods = 0;
+    CFNumberGetValue(CFArrayGetValueAtIndex(params, 1), kCFNumberLongType, &code);
+    CFNumberGetValue(CFArrayGetValueAtIndex(params, 2), kCFNumberLongType, &mods);
+    g_keys[slot].code = (CGKeyCode)code;
+    g_keys[slot].flags = (CGEventFlags)mods;   // the same bits as CGEventFlags
+    return true;
+}
+
+bool fsg_sls_space_keys_load(void) {
+    if (!CGPreflightPostEventAccess()) return false;
+    CFPropertyListRef all = CFPreferencesCopyAppValue(CFSTR("AppleSymbolicHotKeys"), CFSTR("com.apple.symbolichotkeys"));
+    bool ok = all && CFGetTypeID(all) == CFDictionaryGetTypeID() &&
+              read_hotkey(all, "79", 0) && read_hotkey(all, "81", 1);   // Move left / right a space
+    if (all) CFRelease(all);
+    return ok;
+}
+
+void fsg_sls_press_space_keys(int steps) {
+    int slot = steps > 0;
+    for (int i = 0; i < (steps < 0 ? -steps : steps); i++) {
+        CGEventRef d = CGEventCreateKeyboardEvent(NULL, g_keys[slot].code, true);
+        CGEventRef u = CGEventCreateKeyboardEvent(NULL, g_keys[slot].code, false);
+        if (d && u) {
+            CGEventSetFlags(d, g_keys[slot].flags);
+            CGEventSetFlags(u, g_keys[slot].flags);
+            CGEventPost(kCGHIDEventTap, d);
+            CGEventPost(kCGHIDEventTap, u);
+        }
+        if (d) CFRelease(d);
+        if (u) CFRelease(u);
+    }
 }
 
 bool fsg_sls_dock_overlay_visible(void) {

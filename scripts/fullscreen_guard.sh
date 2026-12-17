@@ -4,6 +4,7 @@
 #   bash scripts/fullscreen_guard.sh              # build if needed, run until Ctrl-C
 #   bash scripts/fullscreen_guard.sh -v           # also log each decision
 #   bash scripts/fullscreen_guard.sh -P           # guard the display under the pointer too
+#   bash scripts/fullscreen_guard.sh -M           # keep full screen selected in Mission Control
 #   bash scripts/fullscreen_guard.sh --build-only
 #
 # Read-only on files: the only state is the compiled binary in
