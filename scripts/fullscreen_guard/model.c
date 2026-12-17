@@ -55,3 +55,8 @@ bool fsg_model_apply_current(struct fsg_model *m, uint8_t display, uint64_t spac
     d->current = space;
     return true;
 }
+
+int fsg_space_steps(const struct fsg_display *d, uint64_t from, uint64_t to) {
+    int a = fsg_space_index(d, from), b = fsg_space_index(d, to);
+    return a < 0 || b < 0 ? 0 : b - a;
+}

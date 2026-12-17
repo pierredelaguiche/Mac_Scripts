@@ -7,9 +7,11 @@
 // process that started it; its main thread only waits for WindowServer
 // notifications.
 //
-// Usage: fullscreen_guard [-v] [-P] [event-id ...]
+// Usage: fullscreen_guard [-v] [-P] [-M] [event-id ...]
 //   -v  log each decision to stderr
 //   -P  guard every display, including the one under the pointer
+//   -M  in Mission Control, keep each display's full-screen Space selected
+//       (needs the Move-a-Space shortcuts on, and permission to post keys)
 //   --selftest  exit 0 when the WindowServer functions it needs exist
 #include "fsg.h"
 #include <CoreFoundation/CoreFoundation.h>
@@ -32,10 +34,12 @@ int main(int argc, char **argv) {
     if (argc == 2 && argv[1][0] == '-' && argv[1][1] == '-') return fsg_sls_load() ? 0 : 1;
     uint32_t events[64];
     uint8_t n = 0;
+    bool want_select = false;
     for (int i = 1; i < argc && n < 64; i++) {
         if (argv[i][0] == '-') {
             if (argv[i][1] == 'v') fsg_engine_set_verbose(true);
             else if (argv[i][1] == 'P') fsg_engine_set_respect_pointer(false);
+            else if (argv[i][1] == 'M') want_select = true;
             continue;
         }
         events[n++] = (uint32_t)strtoul(argv[i], NULL, 10);
@@ -43,6 +47,9 @@ int main(int argc, char **argv) {
     if (n == 0) for (uint8_t i = 0; i < n_default_events; i++) events[n++] = default_events[i];
     if (n == 0) { fprintf(stderr, "fullscreen-guard: no events configured\n"); return 2; }
     if (!fsg_engine_start_with(events, n)) { fprintf(stderr, "fullscreen-guard: cannot start\n"); return 1; }
+    if (want_select && !fsg_engine_set_mission_control_select(true))
+        fprintf(stderr, "fullscreen-guard: Mission Control selection off: needs the Move left/right a space "
+                        "shortcuts on and Accessibility for this terminal app\n");
     fprintf(stderr, "fullscreen-guard: running, %u events\n", n);
     // Quit with the process that started us, so the guard never outlives it.
     pid_t parent = getppid();

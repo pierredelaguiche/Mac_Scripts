@@ -56,9 +56,12 @@ Keeps displays in native full screen when you work on another one. With "Display
 bash scripts/fullscreen_guard.sh        # build if needed, run until Ctrl-C or the terminal closes
 bash scripts/fullscreen_guard.sh -v     # also log each decision
 bash scripts/fullscreen_guard.sh -P     # guard the display under the pointer too
+bash scripts/fullscreen_guard.sh -M     # keep full screen selected in Mission Control
 ```
 
 How it works: a small C process (about 40 KB) that waits for WindowServer Space notifications, with no polling. Outside Mission Control, a display that leaves full screen without you is switched straight back. In Mission Control it waits; at your click (a listen-only mouse listener, on only while Mission Control is open, no permission needed) it puts the other displays back. That is the one moment such a switch is drawn: after Mission Control has closed, the Dock ignores it. Clicking a display's empty desktop area in Mission Control is macOS's "cancel" and is left to macOS. A breaker stops it after more than 3 restores of one display within 5 s.
+
+With `-M`, Mission Control keeps each display's full-screen Space selected. Mission Control first selects every full-screen display's desktop; the guard steps the selection back with macOS's own "Move left/right a space" shortcut, so the Dock redraws the outline and preview and makes the switch itself, and they never disagree. The shortcut acts on the display under the pointer: that one goes back at once, any other as the pointer enters it, one never visited at the close. A desktop thumbnail still opens the desktop. Needs those two shortcuts on and Accessibility for the terminal app running the script; the pointer is never moved.
 
 It uses private SkyLight functions, loaded at run time, and checks they exist (`--selftest`) when it builds. The same guard ships in Vorssaint (zagnotch, branch `fullscreen-guard`) as a Settings toggle; run one or the other, not both.
 

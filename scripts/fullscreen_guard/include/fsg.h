@@ -128,6 +128,10 @@ bool fsg_model_settled(const struct fsg_model *m);
 
 bool fsg_is_fullscreen(const struct fsg_display *d, uint64_t space);
 int fsg_space_index(const struct fsg_display *d, uint64_t space);
+/// Presses of "Move right a space" (positive) or "left" (negative) that take
+/// Mission Control's selection on `d` from `from` to `to`; 0 when either is
+/// not on `d`. Mission Control's Spaces bar follows the display's list order.
+int fsg_space_steps(const struct fsg_display *d, uint64_t from, uint64_t to);
 
 // ---- WindowServer events (events.c, pure) ------------------------------
 
@@ -167,7 +171,16 @@ bool fsg_sls_set_current(const char *uuid, uint64_t from, uint64_t to);
 /// Listens, read-only, for clicks: `on_click` runs on a press and release in
 /// place. Off until `fsg_sls_click_watch(true)`. False when macOS refuses it.
 bool fsg_sls_click_tap(void (*on_click)(void));
+/// With the tap on, `on_enter` runs when the pointer moves onto another display.
+void fsg_sls_on_pointer_display_change(void (*on_enter)(void));
 void fsg_sls_click_watch(bool on);
+/// Reads the "Move left/right a space" shortcuts from the user's settings.
+/// False when either is off, or this process may not post keys.
+bool fsg_sls_space_keys_load(void);
+/// Presses "Move right a space" `steps` times (left when negative). The Dock
+/// acts on the display under the pointer; in Mission Control it moves that
+/// display's selection, and the Dock draws and later makes the switch itself.
+void fsg_sls_press_space_keys(int steps);
 /// True while the Dock's Mission Control overlay is on screen. Asked only
 /// while Mission Control is believed open, on a layout event.
 bool fsg_sls_dock_overlay_visible(void);
@@ -195,5 +208,10 @@ void fsg_engine_set_verbose(bool on);
 /// On (default): leave the display under the pointer alone, so the user can
 /// leave full screen there. Off: guard every display.
 void fsg_engine_set_respect_pointer(bool on);
+/// On: in Mission Control, put each display's selection back on the
+/// full-screen Space it was showing, through the Dock's own Move-a-Space
+/// shortcut, on the display under the pointer and on each display the pointer
+/// enters. False when the shortcuts are off or keys may not be posted.
+bool fsg_engine_set_mission_control_select(bool on);
 
 #endif

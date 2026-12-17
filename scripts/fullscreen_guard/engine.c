@@ -125,8 +125,49 @@ static void on_click(void) {
     if (g_overlay.open) put_others_back("click in Mission Control");
 }
 
+// ---- Keeping full screen selected in Mission Control (-M) ---------------
+// Mission Control moves each full-screen display to its desktop, and its
+// outline follows. The guard steps the selection back with the Dock's own
+// shortcut, which acts on the display under the pointer: at once there, and on
+// any other display as the pointer enters it. The Dock then draws the
+// selection and makes the switch itself, so outline, preview and screen agree.
+// A display the pointer never visits goes back at the close, as without -M.
+
+static bool g_mc_select;
+static uint64_t g_mc_selected[FSG_MAX_DISPLAYS];   // the desktop Mission Control selected, 0 if none
+static uint64_t g_mc_expect[FSG_MAX_DISPLAYS];     // the Dock's switch back the guard asked for
+
+bool fsg_engine_set_mission_control_select(bool on) {
+    g_mc_select = on && fsg_sls_space_keys_load();
+    return g_mc_select || !on;
+}
+
+static void reselect(int display, const char *why) {
+    if (!g_mc_select || !g_overlay.open || display < 0 || display >= g_model.n) return;
+    struct fsg_display *d = &g_model.d[display];
+    uint64_t from = g_mc_selected[display], to = d->last_fullscreen;
+    int steps = from && to ? fsg_space_steps(d, from, to) : 0;
+    if (!steps) return;
+    // Posted after Mission Control closed, the shortcut would switch a
+    // display for real: check it is still on screen right before.
+    if (!fsg_sls_dock_overlay_visible()) return;
+    fsg_sls_press_space_keys(steps);
+    g_mc_selected[display] = 0;
+    g_mc_expect[display] = to;
+    VLOG("fsg: %s: %s selection %llu -> %llu (%d key presses)\n", why, d->uuid, (unsigned long long)from,
+         (unsigned long long)to, steps < 0 ? -steps : steps);
+}
+
+static void on_pointer_enter(void) {
+    if (g_overlay.open) reselect(fsg_sls_pointer_display(&g_model), "pointer entered");
+}
+
 static void overlay_changed(bool was_open) {
     if (g_overlay.open == was_open) return;
+    if (!g_overlay.open) {
+        memset(g_mc_selected, 0, sizeof g_mc_selected);
+        memset(g_mc_expect, 0, sizeof g_mc_expect);
+    }
     fsg_sls_click_watch(g_overlay.open);
     VLOG("fsg: Mission Control %s\n", g_overlay.open ? "open: waiting for the click" : "over");
 }
@@ -181,12 +222,26 @@ void fsg_engine_on_event(uint32_t event, void *data, size_t len, void *ctx) {
         display = fsg_display_of_space(&g_model, space);
         if (display < 0) return;
     }
+    if (g_overlay.open && g_mc_expect[display] == space) {
+        // The Dock carrying out a selection the guard made: Mission Control
+        // stays open.
+        g_mc_expect[display] = 0;
+        VLOG("fsg: %s shows %llu (was %llu): the Dock followed the selection\n", g_model.d[display].uuid,
+             (unsigned long long)space, (unsigned long long)prev);
+        return;
+    }
     bool was_open = g_overlay.open;
     bool free_to_act = fsg_overlay_shown(&g_overlay, &g_model, (uint8_t)display, prev, fsg_now_ns());
     g_overlay.closed_now = false;
     VLOG("fsg: %s shows %llu (was %llu)%s\n", g_model.d[display].uuid, (unsigned long long)space,
          (unsigned long long)prev, free_to_act ? "" : ", held");
     overlay_changed(was_open);
+    if (g_overlay.open && g_mc_select && fsg_is_fullscreen(&g_model.d[display], prev) &&
+        !fsg_is_fullscreen(&g_model.d[display], space)) {
+        // Mission Control moved this display to its desktop.
+        g_mc_selected[display] = space;
+        if (fsg_sls_pointer_display(&g_model) == display) reselect(display, "under the pointer");
+    }
     if (free_to_act) decide_and_restore((uint8_t)display);
 }
 
@@ -212,6 +267,7 @@ bool fsg_engine_start_with(const uint32_t *events, uint8_t n_events) {
     bool any = false;
     for (uint8_t i = 0; i < g_n_events; i++) any |= fsg_sls_register(g_events[i], fsg_engine_on_event, NULL);
     CGDisplayRegisterReconfigurationCallback(on_display_change, NULL);
+    fsg_sls_on_pointer_display_change(on_pointer_enter);
     if (!fsg_sls_click_tap(on_click)) VLOG("fsg: no click listener: app-window clicks in Mission Control are not guarded\n");
     return any && fsg_sls_attach_run_loop();
 }
