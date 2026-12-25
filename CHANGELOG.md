@@ -18,6 +18,24 @@ Goal: with separate Spaces per display, stop Mission Control (and switches on on
 - **Dropped:** taking a display to its desktop when its empty desktop area is clicked. macOS treats that click as cancel, and neither a direct switch nor activating a window there took effect afterwards.
 - Same sources as Vorssaint's full-screen guard (vorssaint-mod, branch `fullscreen-guard`), where its C tests run (99 checks).
 
+## 2026-12-10 — zigzag_cover.user.js: new userscript
+
+Goal: show the album cover in Vorssaint's notch player when music plays on zig-zag.fm in Zen. Runs only on zig~zag and inside YouTube embeds that zig~zag sends messages to; changes nothing else.
+
+- **Diagnosis:** Now Playing (read via MediaRemote's `MRNowPlayingRequest`) showed the YouTube iframe's metadata, e.g. "… (Official Music Video)" / "BingCrosbyVEVO" with no artwork, while zig~zag's top-level `navigator.mediaSession.metadata` held the real title, artist, album and Discogs artwork. A "- Topic" upload did send artwork, which is why covers appeared only for some tracks.
+- **Why not Vorssaint's lookup:** it matches the playing title against YouTube tabs in `sessionstore-backups/recovery.jsonlz4`. The zig~zag entry has no record of the embedded frame, so there is no video ID to find. Separately, normal YouTube tabs can take up to ~15 s (the session save interval) before their cover appears.
+- **Fix:** the top frame forwards its metadata to the embed with `postMessage`; the embed (origin-checked) sets it on its own media session and re-applies it each second. `@inject-into auto` so it works as a page or content script.
+- Verified in Zen: Now Playing showed "It's Beginning To Look Like Christmas" / Bing Crosby / Merry Christmas with artwork, and the cover appeared in Vorssaint.
+
+## 2026-12-04 — audio_route.sh: new script
+
+Goal: find what adds delay between an app and the (Bluetooth) headphones. The script is read-only, except for the optional `--restart-coreaudio`, which runs `sudo killall coreaudiod` only after you type a confirmation. Its only state is the cached compiled probe in `~/.audio_route/`.
+
+- **Why a Swift probe:** neither `system_profiler` nor any other stock CLI reports device latency, aggregate sub-devices or which processes are sending audio where. The probe reads these from the CoreAudio HAL. The macOS 14+ selectors (process object list, process taps) are given as four-char codes, so the probe compiles against any SDK and degrades on older systems.
+- **Why process detection instead of a driver check:** EQBar asks for System Audio Recording, i.e. a process tap (https://github.com/ZephyrSai/EQBar/releases). Vorssaint's mixer works with no audio driver (https://github.com/vorssaint/vorssaint-utils). Neither shows up in `/Library/Audio/Plug-Ins/HAL`. They are matched by name or bundle ID in the Core Audio process list, which also shows whether each one is processing input or output right now, with `ps` as a fallback.
+- **Verdict:** separates the Bluetooth floor (codec and radio buffer, nothing on the Mac removes it) from stages the Mac adds: stacked capture/re-play apps, an aggregate default output, a Bluetooth mic forcing call mode (HFP), and weak RSSI.
+- Not yet run on hardware when written: the bash logic was tested against mocked `system_profiler` output, but the Swift probe was not compiled.
+
 ## 2026-09-23 — mac_audit.sh: root / Library / user coverage
 
 Goal: go beyond the invoking user's view and cover the root filesystem, both Library domains, and every account. Safety model unchanged. The default run is still read-only, nothing new is ever auto-removed, and every new finding goes to the review or informational lists. The one new quarantine-eligible class is regenerable caches (orphaned saved window state, Xcode DerivedData/DeviceSupport, simulator caches, npm/pip/gradle caches).
